@@ -1,0 +1,24 @@
+# Rust build output
+/target/
+**/*.rs.bk
+dist/
+
+# Host-specific Cargo linker overrides
+/.cargo/config.toml
+/.cargo/config
+
+# Generated Xcode project and build output
+ios/PlaneVPNFly.xcodeproj/
+ios/build/
+ios/DerivedData/
+ios/RustLibs/
+ios/*.ipa
+ios/*.log
+**/xcuserdata/
+**/*.xcuserstate
+.DS_Store
+
+# Local secrets / registrations / WireGuard profiles
+warp.json
+wg.conf
+*.local.json

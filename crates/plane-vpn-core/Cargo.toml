@@ -1,0 +1,18 @@
+[package]
+name = "plane-vpn-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Rust VPN core for Plane VPN Fly: Cloudflare WARP registration, WireGuard engine (BoringTun), C ABI for iOS"
+
+[lib]
+name = "plane_vpn_core"
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+boringtun = { package = "nordisk-boringtun", path = "../boringtun" }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2.12", default-features = false, features = ["native-tls"] }

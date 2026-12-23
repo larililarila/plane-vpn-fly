@@ -1,0 +1,15 @@
+[package]
+name = "plane-vpn-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command line tool for Plane VPN Fly: WARP registration, WireGuard profiles and end-to-end tunnel test"
+
+[[bin]]
+name = "plane-vpn"
+path = "src/main.rs"
+
+[dependencies]
+plane-vpn-core = { path = "../plane-vpn-core" }
+serde_json = "1"

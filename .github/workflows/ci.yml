@@ -1,0 +1,94 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Unit tests
+        run: cargo test --workspace --locked
+
+      - name: Build CLI (release)
+        run: cargo build --release -p plane-vpn-cli --locked
+
+  live-warp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Build CLI (release)
+        run: cargo build --release -p plane-vpn-cli --locked
+
+      - name: Register free Cloudflare WARP device (live API)
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          "${{ github.workspace }}/target/release/plane-vpn" register --out warp.json
+
+      - name: WireGuard tunnel end-to-end test through real WARP (live UDP)
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          "${{ github.workspace }}/target/release/plane-vpn" tunnel-test --in warp.json --timeout 25
+
+      - name: Remove generated secrets
+        if: always()
+        working-directory: ${{ runner.temp }}
+        run: rm -f warp.json wg.conf

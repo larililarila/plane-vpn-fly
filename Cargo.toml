@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/boringtun",
+    "crates/plane-vpn-core",
+    "crates/plane-vpn-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/larililarila/plane-vpn-fly"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"
