@@ -9,6 +9,7 @@
 
 mod dns;
 
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr};
@@ -99,43 +100,51 @@ fn print_help() {
     );
 }
 
-/// Read `--name value` or `--name=value` from args; reject unknown flags.
-fn flag_value(args: &[String], name: &str) -> Result<Option<String>, String> {
-    let prefix = format!("{name}=");
-    let mut found: Option<String> = None;
+/// Parse `--name value` / `--name=value` options and boolean `--flag` flags.
+/// Rejects unknown options and positional arguments.
+fn parse_args(
+    args: &[String],
+    value_opts: &[&str],
+    flag_opts: &[&str],
+) -> Result<(HashMap<String, String>, HashSet<String>), String> {
+    let mut values: HashMap<String, String> = HashMap::new();
+    let mut flags: HashSet<String> = HashSet::new();
     let mut i = 0usize;
     while i < args.len() {
         let arg = &args[i];
-        if arg == name {
-            let value = args
-                .get(i + 1)
-                .ok_or_else(|| format!("для параметра {name} требуется значение"))?;
-            found = Some(value.clone());
-            i += 2;
-        } else if let Some(value) = arg.strip_prefix(&prefix) {
-            found = Some(value.to_string());
+        if flag_opts.contains(&arg.as_str()) {
+            flags.insert(arg.clone());
             i += 1;
-        } else if arg.starts_with('-') {
-            return Err(format!("неизвестный параметр: {arg}"));
-        } else {
-            return Err(format!("лишний аргумент: {arg}"));
+            continue;
         }
-    }
-    Ok(found)
-}
-
-fn has_flag(args: &[String], name: &str) -> Result<bool, String> {
-    let mut found = false;
-    for arg in args {
-        if arg == name {
-            found = true;
-        } else if arg.starts_with('-') {
-            return Err(format!("неизвестный параметр: {arg}"));
-        } else {
-            return Err(format!("лишний аргумент: {arg}"));
+        let mut matched = false;
+        for opt in value_opts {
+            if arg == opt {
+                let value = args
+                    .get(i + 1)
+                    .ok_or_else(|| format!("для параметра {opt} требуется значение"))?;
+                values.insert((*opt).to_string(), value.clone());
+                i += 2;
+                matched = true;
+                break;
+            }
+            let prefix = format!("{opt}=");
+            if let Some(value) = arg.strip_prefix(&prefix) {
+                values.insert((*opt).to_string(), value.to_string());
+                i += 1;
+                matched = true;
+                break;
+            }
         }
+        if matched {
+            continue;
+        }
+        if arg.starts_with('-') {
+            return Err(format!("неизвестный параметр: {arg}"));
+        }
+        return Err(format!("лишний аргумент: {arg}"));
     }
-    Ok(found)
+    Ok((values, flags))
 }
 
 #[cfg(unix)]
@@ -173,9 +182,13 @@ fn load_config_file(path: &str) -> Result<WgConfig, String> {
 }
 
 fn cmd_register(args: &[String]) -> Result<(), String> {
-    let api_base = flag_value(args, "--api-base")?.unwrap_or_else(|| DEFAULT_API_BASE.to_string());
-    let endpoint = flag_value(args, "--endpoint")?;
-    let out = flag_value(args, "--out")?;
+    let (values, _) = parse_args(args, &["--api-base", "--endpoint", "--out"], &[])?;
+    let api_base = values
+        .get("--api-base")
+        .cloned()
+        .unwrap_or_else(|| DEFAULT_API_BASE.to_string());
+    let endpoint = values.get("--endpoint").cloned();
+    let out = values.get("--out").cloned();
 
     println!("Регистрация бесплатного устройства Cloudflare WARP ({api_base})...");
     let registration = register_warp(&api_base, endpoint.as_deref())?;
@@ -201,11 +214,15 @@ fn cmd_register(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_profile(args: &[String]) -> Result<(), String> {
-    let input = flag_value(args, "--in")?.ok_or("укажите файл регистрации/конфигурации: --in FILE")?;
-    let out = flag_value(args, "--out")?;
+    let (values, _) = parse_args(args, &["--in", "--out", "--endpoint"], &[])?;
+    let input = values
+        .get("--in")
+        .cloned()
+        .ok_or("укажите файл регистрации/конфигурации: --in FILE")?;
+    let out = values.get("--out").cloned();
     let mut config = load_config_file(&input)?;
-    if let Some(endpoint) = flag_value(args, "--endpoint")? {
-        config.endpoint = normalize_endpoint(&endpoint)
+    if let Some(endpoint) = values.get("--endpoint") {
+        config.endpoint = normalize_endpoint(endpoint)
             .map_err(|e| format!("некорректный --endpoint: {e}"))?;
     }
     let profile = config.to_wireguard_string();
@@ -232,8 +249,12 @@ fn cmd_profile(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_parse(args: &[String]) -> Result<(), String> {
-    let input = flag_value(args, "--file")?.ok_or("укажите .conf файл: --file wg.conf")?;
-    let out = flag_value(args, "--out")?;
+    let (values, _) = parse_args(args, &["--file", "--out"], &[])?;
+    let input = values
+        .get("--file")
+        .cloned()
+        .ok_or("укажите .conf файл: --file wg.conf")?;
+    let out = values.get("--out").cloned();
     let text = fs::read_to_string(&input).map_err(|e| format!("не удалось прочитать {input}: {e}"))?;
     let config = parse_wg_config(&text)?;
     let json = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
@@ -264,19 +285,28 @@ fn build_dns_test_packet(
 }
 
 fn cmd_tunnel_test(args: &[String]) -> Result<(), String> {
-    let input = flag_value(args, "--in")?.ok_or("укажите файл регистрации/конфигурации: --in FILE")?;
-    let timeout_secs: u64 = flag_value(args, "--timeout")?
+    let (values, flags) =
+        parse_args(args, &["--in", "--timeout", "--domain", "--dns"], &["--verbose"])?;
+    let input = values
+        .get("--in")
+        .cloned()
+        .ok_or("укажите файл регистрации/конфигурации: --in FILE")?;
+    let timeout_secs: u64 = values
+        .get("--timeout")
         .map(|v| v.parse().map_err(|_| "некорректное значение --timeout".to_string()))
         .transpose()?
         .unwrap_or(25);
     if timeout_secs == 0 || timeout_secs > 120 {
         return Err("--timeout должен быть от 1 до 120 секунд".to_string());
     }
-    let domain = flag_value(args, "--domain")?.unwrap_or_else(|| DEFAULT_DOMAIN.to_string());
-    let verbose = has_flag(args, "--verbose")?;
+    let domain = values
+        .get("--domain")
+        .cloned()
+        .unwrap_or_else(|| DEFAULT_DOMAIN.to_string());
+    let verbose = flags.contains("--verbose");
     let config = load_config_file(&input)?;
 
-    let dns_server: Ipv4Addr = match flag_value(args, "--dns")? {
+    let dns_server: Ipv4Addr = match values.get("--dns") {
         Some(value) => value
             .parse()
             .map_err(|_| format!("--dns должен быть IPv4-адресом: {value}"))?,
