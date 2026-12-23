@@ -4,10 +4,12 @@
 //! generate an X25519 keypair, POST it to the Cloudflare client API, and turn
 //! the returned WireGuard configuration into a [`WgConfig`].
 //!
-//! Only `ureq` + rustls is used for HTTPS, which keeps the client portable to
-//! iOS (no OpenSSL / platform TLS dependencies).
+//! HTTPS uses `ureq` with the platform TLS backend (`native-tls`: SChannel on
+//! Windows, OpenSSL on Linux, Security.framework on iOS), so the crate needs
+//! no C toolchain or bundled TLS stack when cross-compiling for iOS.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -307,7 +309,12 @@ enum PostError {
 }
 
 fn http_agent() -> ureq::Agent {
+    // `ureq` 2.x never selects native-tls on its own: the connector has to be
+    // passed explicitly, otherwise HTTPS requests fail with "Unknown Scheme".
+    let connector = ureq::native_tls::TlsConnector::new()
+        .expect("failed to initialize platform TLS connector");
     ureq::AgentBuilder::new()
+        .tls_connector(Arc::new(connector))
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(25))
         .timeout_write(Duration::from_secs(25))
