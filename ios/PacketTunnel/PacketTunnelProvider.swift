@@ -64,7 +64,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         tunnelLock.unlock()
 
         let settings = buildSettings(for: config)
-        packetFlow.setTunnelNetworkSettings(settings) { [weak self] error in
+        setTunnelNetworkSettings(settings) { [weak self] error in
             guard let self else { return }
             if let error {
                 self.stopEngine()
