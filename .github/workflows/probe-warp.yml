@@ -1,0 +1,76 @@
+name: Probe WARP API
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/probe-warp.yml"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe endpoints with curl / python
+        run: |
+          set +e
+          KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+          BODY="{\"key\":\"$KEY\",\"install_id\":\"\",\"fcm_token\":\"\",\"tos\":\"2026-01-01T00:00:00.000Z\",\"model\":\"PC\",\"serial_number\":\"\",\"locale\":\"en_US\"}"
+          for VER in v0a5641 v0a2158; do
+            echo "=== plain curl $VER ==="
+            curl -sS -m 25 -o /tmp/out_$VER.txt -w "http=%{http_code} ip=%{remote_ip} tls=%{ssl_verify_result}\n" \
+              -X POST "https://api.cloudflareclient.com/$VER/reg" \
+              -H "User-Agent: 1.1.1.1/6.38.9-5641 (Android 16.0.0)" \
+              -H "CF-Client-Version: a-6.38.9-5641" \
+              -H "Content-Type: application/json; charset=UTF-8" \
+              -H "Accept-Encoding: gzip" \
+              --data "$BODY"
+            head -c 500 /tmp/out_$VER.txt; echo
+          done
+          echo "=== TLS1.2 pinned curl v0a5641 ==="
+          curl -sS -m 25 --tlsv1.2 --tls-max 1.2 --ciphers ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384 --no-alpn \
+            -o /tmp/out_pin.txt -w "http=%{http_code} tls=%{ssl_verify_result}\n" \
+            -X POST "https://api.cloudflareclient.com/v0a5641/reg" \
+            -H "User-Agent: 1.1.1.1/6.38.9-5641 (Android 16.0.0)" \
+            -H "CF-Client-Version: a-6.38.9-5641" \
+            -H "Content-Type: application/json; charset=UTF-8" \
+            --data "$BODY"
+          head -c 500 /tmp/out_pin.txt; echo
+          echo "=== python urllib v0a5641 ==="
+          python3 - <<'PY'
+          import urllib.request, json
+          body = json.dumps({"key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","install_id":"","fcm_token":"","tos":"2026-01-01T00:00:00.000Z","model":"PC","serial_number":"","locale":"en_US"}).encode()
+          req = urllib.request.Request("https://api.cloudflareclient.com/v0a5641/reg", data=body, method="POST", headers={
+              "User-Agent":"1.1.1.1/6.38.9-5641 (Android 16.0.0)","CF-Client-Version":"a-6.38.9-5641","Content-Type":"application/json; charset=UTF-8"})
+          try:
+              with urllib.request.urlopen(req, timeout=25) as r:
+                  print("http=", r.status, r.read(400))
+          except Exception as e:
+              print("ERR", repr(e), getattr(e, "read", lambda: b"")()[:400])
+          PY
+      - name: Probe with official wgcf
+        run: |
+          set +e
+          mkdir -p /tmp/wgcf && cd /tmp/wgcf
+          curl -sSL -m 60 -o wgcf.zip https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_linux_amd64.zip
+          ls -la wgcf.zip
+          unzip -o -q wgcf.zip
+          ls -la
+          chmod +x wgcf* 2>/dev/null
+          BIN=$(ls | grep -E '^wgcf' | grep -v zip | head -n1)
+          echo "bin=$BIN"
+          echo "=== wgcf register ==="
+          ./"$BIN" register --accept-tos 2>&1 | sed -E 's/(private key|PrivateKey)[^ ]*/\1 [hidden]/Ig' | head -c 2500; echo
+          echo "exit=$?"
+          ls -la
+          echo "=== wgcf generate ==="
+          ./"$BIN" generate 2>&1 | head -c 1500; echo
+          if [ -f wgcf-profile.conf ]; then echo "profile exists"; grep -E '^(Address|MTU|PublicKey|Endpoint|AllowedIPs|PersistentKeepalive|DNS)' wgcf-profile.conf; fi
+      - name: Check other free WARP endpoints connectivity
+        run: |
+          for target in "engage.cloudflareclient.com 2408" "162.159.192.1 2408" "162.159.193.1 2408" "188.114.96.1 2408" "162.159.192.1 500" "162.159.192.1 1701" "162.159.192.1 4500"; do
+            set -- $target
+            timeout 4 bash -c "echo -n > /dev/udp/$1/$2" 2>/dev/null && echo "udp $1:$2 send ok" || echo "udp $1:$2 send failed"
+          done
+          curl -sS -m 10 https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(ip|loc|colo)=' || true
