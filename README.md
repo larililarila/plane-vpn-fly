@@ -10,7 +10,7 @@
 ## Возможности
 
 - **Бесплатный VPN без подписок**: регистрация бесплатного устройства Cloudflare WARP автоматически, без аккаунта, e-mail и оплаты.
-- **Rust внутри**: регистрация WARP, парсинг WireGuard-конфигов, протокол WireGuard (чистый Rust, [nordisk-boringtun](https://git.gunnar.ru/nordisk/boringtun) 0.8.0, вендорен в `crates/boringtun`) и C-ABI для iOS.
+- **Rust внутри**: регистрация WARP, парсинг WireGuard-конфигов, протокол WireGuard (чистый Rust, nordisk-boringtun 0.8.0, вендорен в `crates/boringtun`) и C-ABI для iOS.
 - **Нативный Packet Tunnel** (`NEPacketTunnelProvider`): Rust-движок шифрует и расшифровывает IP-пакеты, Swift лишь передаёт их между системным `packetFlow` и ядром.
 - **Свой WireGuard-конфиг**: импорт `.conf` (секции `[Interface]` / `[Peer]`) с проверкой в Rust-ядре — запасной вариант, если WARP недоступен в вашей сети.
 - **Выбор сервера/endpoint**: «Авто», `engage.cloudflareclient.com:2408`, несколько адресов Cloudflare и альтернативные UDP-порты 500/4500.
@@ -23,9 +23,11 @@
 Готовая сборка `.ipa` собирается в облаке GitHub Actions на macOS-раннере и прикладывается к GitHub Release:
 
 1. Откройте [Releases](https://github.com/larililarila/plane-vpn-fly/releases) и скачайте `PlaneVPNFly-unsigned.ipa` (и `.sha256` для проверки).
-2. IPA **не подписан**. Подпишите его своим Apple ID / сертификатом: Sideloadly, AltStore, Apple Configurator или Xcode (на Mac).
-3. **Важно про бесплатный Apple ID.** VPN-туннель на iOS работает только через расширение Network Extension с правом `com.apple.developer.networking.networkextension = packet-tunnel-provider`. Бесплатный Apple ID (Personal Team) это право не выдаёт — нужен платный **Apple Developer Program**. При подписи бесплатным Apple ID приложение установится и откроется, но при подключении iOS не позволит создать VPN-профиль.
-4. Ключи подписи в репозитории не хранятся: автоматически подписать IPA под ваш аккаунт нельзя, нужен ваш сертификат и профиль.
+2. IPA **не подписан** (ключи и сертификаты в репозитории не хранятся). Установить его на iPhone можно только после подписи вашим Apple ID / сертификатом.
+3. **Важно про бесплатный Apple ID.** VPN-туннель на iOS работает только через расширение Network Extension с правом `com.apple.developer.networking.networkextension = packet-tunnel-provider`. Бесплатный Apple ID (Personal Team) это право не выдаёт — нужен платный **Apple Developer Program** (или сертификат организации/другого платного аккаунта). При подписи бесплатным Apple ID приложение установится и откроется, но при подключении iOS не даст создать VPN-профиль.
+4. **Самый надёжный способ установки (Xcode, нужен Mac и платный аккаунт):** соберите проект из исходников (см. ниже), в Xcode выберите свою команду (Team) в настройках таргетов `PlaneVPNFly` и `PacketTunnel`, при необходимости замените bundle id `com.planevpnfly.app` / `com.planevpnfly.app.tunnel` на свои уникальные и запустите на подключённом iPhone. Xcode сам создаст App ID с правом Network Extension и профили подписи для приложения и расширения.
+5. **Если есть только IPA (Sideloadly / AltStore / Apple Configurator):** подпишите IPA платным Apple ID, у которого включено право Network Extension. Для Sideloadly убедитесь, что подписывается и вложенное расширение `PlugIns/PacketTunnel.appex`, а обоим bundle id назначено это право; при ошибке подписи расширения надёжнее способ 4.
+6. Автоматически подписать IPA под ваш аккаунт в облаке нельзя без ваших секретов, поэтому Release содержит именно неподписанную сборку.
 
 ## Архитектура
 
